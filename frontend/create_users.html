@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crear Usuarios (Admin)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    form, .card { border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin-bottom: 16px; max-width: 420px; }
+    label { display: block; margin: 6px 0 2px; }
+    input { width: 100%; padding: 8px; margin-bottom: 8px; }
+    button { padding: 8px 12px; }
+    pre { background: #f7f7f7; padding: 12px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Crear Usuarios</h1>
+  <p>Debes iniciar sesión como admin para crear usuarios.</p>
+
+  <div class="card">
+    <h2>Login (admin/admin)</h2>
+    <form id="loginForm">
+      <label>Usuario</label>
+      <input id="login_username" value="admin" required />
+      <label>Contraseña</label>
+      <input id="login_password" type="password" value="admin" required />
+      <button type="submit">Entrar</button>
+    </form>
+    <pre id="loginResult"></pre>
+  </div>
+
+  <div class="card" id="createCard" style="display:none;">
+    <h2>Crear usuario</h2>
+    <form id="registerForm">
+      <label>Usuario</label>
+      <input id="reg_username" required />
+      <label>Email</label>
+      <input id="reg_email" type="email" required />
+      <label>Contraseña</label>
+      <input id="reg_password" type="password" required />
+      <button type="submit">Crear</button>
+    </form>
+    <pre id="registerResult"></pre>
+  </div>
+
+  <p><a href="/">Volver al índice</a></p>
+
+  <script>
+    const api = window.location.origin;
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = new URLSearchParams();
+      body.append('username', document.getElementById('login_username').value.trim());
+      body.append('password', document.getElementById('login_password').value);
+      try {
+        const res = await fetch(api + '/token', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        const data = await res.json();
+        localStorage.setItem('token', data.access_token);
+        document.getElementById('loginResult').textContent = JSON.stringify(data, null, 2);
+        document.getElementById('createCard').style.display = 'block';
+      } catch (err) {
+        document.getElementById('loginResult').textContent = String(err);
+      }
+    });
+
+    document.getElementById('registerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const token = localStorage.getItem('token');
+      const payload = {
+        username: document.getElementById('reg_username').value.trim(),
+        email: document.getElementById('reg_email').value.trim(),
+        password: document.getElementById('reg_password').value
+      };
+      try {
+        const res = await fetch(api + '/users', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        const data = await res.json();
+        document.getElementById('registerResult').textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        document.getElementById('registerResult').textContent = String(err);
+      }
+    });
+  </script>
+</body>
+</html>

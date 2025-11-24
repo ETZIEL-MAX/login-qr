@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cuestionario</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; }
+    header { position: fixed; top: 0; left: 0; right: 0; padding: 10px; background: #f5f5f5; border-bottom: 1px solid #ddd; }
+    main { padding: 70px 20px 20px; }
+    .btn { padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: white; cursor: pointer; }
+    .card { border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin-bottom: 16px; max-width: 640px; }
+    label { display: block; margin: 6px 0 2px; }
+    input { width: 100%; padding: 8px; margin-bottom: 8px; }
+    pre { background: #f7f7f7; padding: 12px; border-radius: 6px; }
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; }
+    .modal .box { background: white; padding: 20px; border-radius: 8px; width: 360px; }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="loginBtn" class="btn">Login</button>
+    <span id="userInfo" style="margin-left:10px;"></span>
+  </header>
+  <main>
+    <h1 id="title">Cuestionario</h1>
+    <div class="card" id="viewCard">
+      <h2>Datos</h2>
+      <pre id="dataView"></pre>
+      <div id="qrCard" class="card">
+        <h3>Código QR</h3>
+        <img id="qrimg" alt="QR" />
+        <button id="printQR2" class="btn">Imprimir QR</button>
+      </div>
+    </div>
+    <div class="card" id="editCard" style="display:none;">
+      <h2>Editar</h2>
+      <form id="editForm"></form>
+      <button id="saveBtn" class="btn">Guardar</button>
+      <pre id="saveResult"></pre>
+    </div>
+    <p><a href="/">Volver al índice</a></p>
+  </main>
+
+  <div id="modal" class="modal">
+    <div class="box">
+      <h3>Iniciar sesión</h3>
+      <label>Usuario</label>
+      <input id="login_username" />
+      <label>Contraseña</label>
+      <input id="login_password" type="password" />
+      <button id="doLogin" class="btn">Entrar</button>
+    </div>
+  </div>
+
+  <script>
+    const api = window.location.origin;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+    let fields = [];
+    function inputTypeFor(field) {
+      if (field.toLowerCase().includes('fecha')) return 'date';
+      return 'text';
+    }
+
+    async function loadLink() {
+      const res = await fetch(api + '/links/' + id);
+      if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + await res.text());
+      const link = await res.json();
+      document.getElementById('title').textContent = link.title;
+      fields = link.fields || [];
+      const data = link.data || {};
+      document.getElementById('dataView').textContent = JSON.stringify(data, null, 2);
+      const form = document.getElementById('editForm');
+      form.innerHTML = '';
+      for (const key of fields) {
+        const label = document.createElement('label');
+        label.textContent = key;
+        const input = document.createElement('input');
+        input.type = inputTypeFor(key);
+        input.id = 'f_' + key;
+        input.value = (data[key] ?? '');
+        form.appendChild(label);
+        form.appendChild(input);
+      }
+      renderQR();
+    }
+
+    async function checkRole() {
+      const token = localStorage.getItem('token');
+      if (!token) return false;
+      const res = await fetch(api + '/users/me', { headers: { 'Authorization': 'Bearer ' + token } });
+      if (!res.ok) return false;
+      const user = await res.json();
+      document.getElementById('userInfo').textContent = user.username;
+      const roles = (user.roles || []).map(r => r.name);
+      const allowed = roles.includes('admin') || roles.includes('editor');
+      document.getElementById('editCard').style.display = allowed ? 'block' : 'none';
+      return allowed;
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', () => {
+      document.getElementById('modal').style.display = 'flex';
+    });
+    document.getElementById('doLogin').addEventListener('click', async () => {
+      const body = new URLSearchParams();
+      body.append('username', document.getElementById('login_username').value.trim());
+      body.append('password', document.getElementById('login_password').value);
+      const res = await fetch(api + '/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+      if (!res.ok) { alert('Login error'); return; }
+      const data = await res.json();
+      localStorage.setItem('token', data.access_token);
+      document.getElementById('modal').style.display = 'none';
+      await checkRole();
+    });
+
+    document.getElementById('saveBtn').addEventListener('click', async () => {
+      const token = localStorage.getItem('token');
+      const payload = { data: {} };
+      for (const key of fields) {
+        payload.data[key] = document.getElementById('f_' + key).value;
+      }
+      const res = await fetch(api + '/links/' + id + '/fill', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(payload) });
+      if (!res.ok) { document.getElementById('saveResult').textContent = 'HTTP ' + res.status + ': ' + await res.text(); return; }
+      const link = await res.json();
+      document.getElementById('saveResult').textContent = JSON.stringify(link, null, 2);
+      document.getElementById('dataView').textContent = JSON.stringify(link.data, null, 2);
+      renderQR();
+    });
+
+    (async () => {
+      await loadLink();
+      await checkRole();
+    })();
+
+    function renderQR() {
+      const img = document.getElementById('qrimg');
+      img.src = api + '/links/' + id + '/qr.png';
+    }
+    document.getElementById('printQR2').addEventListener('click', () => {
+      const qrUrl = api + '/links/' + id + '/qr.png';
+      const w = window.open('', '_blank');
+      const html = '<!doctype html><html><head><title>QR</title></head><body style="text-align:center">'+
+        '<img src="' + qrUrl + '" style="width:200px;height:200px" />'+
+        '<script>window.onload=function(){setTimeout(function(){window.print();window.close();},300);};<\/script>'+
+        '</body></html>';
+      w.document.write(html);
+      w.document.close();
+    });
+  </script>
+</body>
+</html>

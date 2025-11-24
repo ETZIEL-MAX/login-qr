@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Panel</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    .btn { padding: 6px 10px; }
+    table { border-collapse: collapse; width: 100%; max-width: 800px; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    form { border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin: 16px 0; max-width: 420px; }
+  </style>
+</head>
+<body>
+  <h1>Admin Panel</h1>
+
+  <div>
+    <h2>Login (admin)</h2>
+    <label>Usuario</label>
+    <input id="login_username" value="admin" />
+    <label>Contraseña</label>
+    <input id="login_password" type="password" value="admin" />
+    <button id="loginBtn" class="btn">Entrar</button>
+    <pre id="loginResult"></pre>
+  </div>
+
+  <div>
+    <h2>Usuarios</h2>
+    <table id="usersTable">
+      <thead><tr><th>ID</th><th>Usuario</th><th>Email</th><th>Roles</th><th>Acciones</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div>
+    <h2>Crear usuario</h2>
+    <form id="createForm" style="display:none;">
+      <label>Usuario</label>
+      <input id="u_username" required />
+      <label>Email</label>
+      <input id="u_email" type="email" required />
+      <label>Contraseña</label>
+      <input id="u_password" type="password" required />
+      <label>Rol</label>
+      <select id="u_role">
+        <option value="lector">lector</option>
+        <option value="editor">editor</option>
+        <option value="admin">admin</option>
+      </select>
+      <button type="submit" class="btn">Crear</button>
+    </form>
+    <pre id="createResult"></pre>
+  </div>
+
+  <p><a href="/">Volver al índice</a></p>
+
+  <script>
+    const api = window.location.origin;
+    let token = null;
+
+    async function fetchUsers() {
+      const res = await fetch(api + '/users', { headers: { 'Authorization': 'Bearer ' + token } });
+      if (!res.ok) { document.getElementById('loginResult').textContent = 'HTTP ' + res.status + ': ' + await res.text(); return; }
+      const users = await res.json();
+      const tbody = document.querySelector('#usersTable tbody');
+      tbody.innerHTML = '';
+      for (const u of users) {
+        const tr = document.createElement('tr');
+        const rolesArr = (u.roles || []).map(r => r.name);
+        const currentRole = rolesArr[0] || 'lector';
+        tr.innerHTML = `<td>${u.id}</td><td>${u.username}</td><td>${u.email}</td><td>${rolesArr.join(',')}</td>`;
+        const tdActions = document.createElement('td');
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'Eliminar';
+        delBtn.className = 'btn';
+        delBtn.onclick = async () => {
+          const res2 = await fetch(api + '/users/' + u.id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token } });
+          if (!res2.ok) { alert('Error al eliminar'); return; }
+          await fetchUsers();
+        };
+        const roleSel = document.createElement('select');
+        roleSel.innerHTML = '<option value="lector">lector</option><option value="editor">editor</option><option value="admin">admin</option>';
+        roleSel.value = currentRole;
+        const updBtn = document.createElement('button');
+        updBtn.textContent = 'Actualizar rol';
+        updBtn.className = 'btn';
+        updBtn.onclick = async () => {
+          const payload = { role: roleSel.value };
+          const res3 = await fetch(api + '/users/' + u.id + '/role', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(payload) });
+          if (!res3.ok) { alert('Error al actualizar rol'); return; }
+          await fetchUsers();
+        };
+        tdActions.appendChild(roleSel);
+        tdActions.appendChild(updBtn);
+        tdActions.appendChild(delBtn);
+        tr.appendChild(tdActions);
+        tbody.appendChild(tr);
+      }
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', async () => {
+      const body = new URLSearchParams();
+      body.append('username', document.getElementById('login_username').value.trim());
+      body.append('password', document.getElementById('login_password').value);
+      const res = await fetch(api + '/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+      if (!res.ok) { document.getElementById('loginResult').textContent = 'HTTP ' + res.status + ': ' + await res.text(); return; }
+      const data = await res.json();
+      token = data.access_token;
+      document.getElementById('loginResult').textContent = JSON.stringify(data, null, 2);
+      const meRes = await fetch(api + '/users/me', { headers: { 'Authorization': 'Bearer ' + token } });
+      if (!meRes.ok) { document.getElementById('loginResult').textContent = 'HTTP ' + meRes.status + ': ' + await meRes.text(); return; }
+      const me = await meRes.json();
+      const roles = (me.roles || []).map(r => r.name);
+      if (!roles.includes('admin')) { document.getElementById('loginResult').textContent = 'Requiere rol admin para administrar usuarios'; return; }
+      document.getElementById('createForm').style.display = 'block';
+      await fetchUsers();
+    });
+
+    document.getElementById('createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!token) { document.getElementById('createResult').textContent = 'Debes iniciar sesión como admin'; return; }
+      const payload = {
+        username: document.getElementById('u_username').value.trim(),
+        email: document.getElementById('u_email').value.trim(),
+        password: document.getElementById('u_password').value,
+        role: document.getElementById('u_role').value
+      };
+      const res = await fetch(api + '/users', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(payload) });
+      if (!res.ok) { document.getElementById('createResult').textContent = 'HTTP ' + res.status + ': ' + await res.text(); return; }
+      const data = await res.json();
+      document.getElementById('createResult').textContent = JSON.stringify(data, null, 2);
+      await fetchUsers();
+    });
+  </script>
+</body>
+</html>

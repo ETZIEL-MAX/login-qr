@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+pymysql
+passlib[bcrypt]
+python-jose
+pydantic
+python-multipart
+aiofiles
+cryptography
+qrcode
+pillow

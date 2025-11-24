@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crear Links</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    form, .card { border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin-bottom: 16px; max-width: 420px; }
+    label { display: block; margin: 6px 0 2px; }
+    input { width: 100%; padding: 8px; margin-bottom: 8px; }
+    button { padding: 8px 12px; }
+    pre { background: #f7f7f7; padding: 12px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Crear Links</h1>
+  <!-- Página para iniciar sesión y crear un link de cuestionario -->
+  <p>Inicia sesión para generar tu enlace.</p>
+
+  <div class="card">
+    <h2>Login</h2>
+    <form id="loginForm">
+      <label>Usuario</label>
+      <input id="login_username" required />
+      <label>Contraseña</label>
+      <input id="login_password" type="password" required />
+      <button type="submit">Entrar</button>
+    </form>
+    <pre id="loginResult"></pre>
+  </div>
+
+  <!-- Card visible solo para roles admin/editor -->
+  <div class="card" id="linkCard" style="display:none;">
+    <h2>Tu enlace</h2>
+    <label>link de</label>
+    <input id="link_de" placeholder="identificador (minúsculas)" />
+    <button id="createLinkBtn">Crear link</button>
+    <p><a id="myLink" href="#" target="_blank">Abrir cuestionario</a></p>
+    <img id="qrPreview" alt="QR" style="display:none;width:200px;height:200px;" />
+    <button id="printQRBtn" style="display:none;">Imprimir QR</button>
+    <pre id="linkInfo"></pre>
+  </div>
+
+  <p><a href="/">Volver al índice</a></p>
+
+  <script>
+    const api = window.location.origin;
+    // Al autenticar, verifica rol y habilita creación
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = new URLSearchParams();
+      body.append('username', document.getElementById('login_username').value.trim());
+      body.append('password', document.getElementById('login_password').value);
+      try {
+        const res = await fetch(api + '/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        const data = await res.json();
+        localStorage.setItem('token', data.access_token);
+        document.getElementById('loginResult').textContent = JSON.stringify(data, null, 2);
+        const meRes = await fetch(api + '/users/me', { headers: { 'Authorization': 'Bearer ' + data.access_token } });
+        if (!meRes.ok) throw new Error(`HTTP ${meRes.status}: ${await meRes.text()}`);
+        const me = await meRes.json();
+        const roles = (me.roles || []).map(r => r.name);
+        if (!(roles.includes('admin') || roles.includes('editor'))) {
+          document.getElementById('loginResult').textContent = 'Solo admin o editor pueden crear links';
+          return;
+        }
+        document.getElementById('linkCard').style.display = 'block';
+      } catch (err) {
+        document.getElementById('loginResult').textContent = String(err);
+      }
+    });
+
+    document.getElementById('createLinkBtn').addEventListener('click', async () => {
+      const token = localStorage.getItem('token');
+      const link_de = document.getElementById('link_de').value.trim().toLowerCase();
+      if (!link_de) { document.getElementById('linkInfo').textContent = 'Debe ingresar "link de"'; return; }
+      // Campos fijos del cuestionario
+      const fields = ['Nombre','Estatus','Tamaño','Fecha de caducidad','Componente 1','Componente 2','Componente 3','Artículo creado por usuario','Fecha última revisión'];
+      const linkRes = await fetch(api + '/links', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ title: 'Cuestionario', link_de, fields }) });
+      if (!linkRes.ok) { document.getElementById('linkInfo').textContent = 'HTTP ' + linkRes.status + ': ' + await linkRes.text(); return; }
+      const link = await linkRes.json();
+      const url = '/frontend/questionnaire.html?id=' + link.id + '&de=' + encodeURIComponent(link.link_de);
+      document.getElementById('myLink').href = url;
+      document.getElementById('linkInfo').textContent = 'Link creado: ' + url;
+      window.lastLinkId = link.id;
+      const printBtn = document.getElementById('printQRBtn');
+      printBtn.style.display = 'inline-block';
+      const qrImg = document.getElementById('qrPreview');
+      qrImg.src = api + '/links/' + link.id + '/qr.png';
+      qrImg.style.display = 'inline-block';
+    });
+    document.getElementById('printQRBtn').addEventListener('click', () => {
+      const id = window.lastLinkId;
+      if (!id) return;
+      const qrUrl = api + '/links/' + id + '/qr.png';
+      const w = window.open('', '_blank');
+      const html = '<!doctype html><html><head><title>QR</title></head><body style="text-align:center">'+
+        '<img src="' + qrUrl + '" style="width:200px;height:200px" />'+
+        '<script>window.onload=function(){setTimeout(function(){window.print();window.close();},300);};<\/script>'+
+        '</body></html>';
+      w.document.write(html);
+      w.document.close();
+    });
+  </script>
+</body>
+</html>
